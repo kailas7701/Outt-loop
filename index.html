@@ -56,9 +56,10 @@ footer{text-align:center;padding:30px;color:#777}
  <p class="muted">WELCOME TO YOUR SPACE</p>
  <h1>NO RULES.<br><span>JUST MOOD. 🤘🏻</span></h1>
  <p class="muted">Your moments. Your world. Your vibe.</p>
+ <button id="ownerAccessButton" type="button">OWNER LOGIN</button>
 </section>
 
-<section class="card" id="loginCard">
+<section class="card hidden" id="loginCard">
  <h2>🔐 Owner Login</h2>
  <p class="muted">Only the website owner can create posts.</p>
  <input type="email" id="ownerEmail" placeholder="Owner email" autocomplete="username">
@@ -108,12 +109,13 @@ const uploadCard = document.getElementById("uploadCard");
 const loginStatus = document.getElementById("loginStatus");
 const postStatus = document.getElementById("postStatus");
 const loginButton = document.getElementById("loginButton");
+const ownerAccessButton = document.getElementById("ownerAccessButton");
 const postButton = document.getElementById("postButton");
 let isOwnerLoggedIn = false;
 
 function showOwner(isOwner) {
   isOwnerLoggedIn = isOwner;
-  loginCard.classList.toggle("hidden", isOwner);
+  ownerAccessButton.classList.toggle("hidden", isOwner);
   uploadCard.classList.toggle("hidden", !isOwner);
 }
 
@@ -238,6 +240,10 @@ async function deletePost(post, button) {
   await loadPosts();
 }
 
+ownerAccessButton.addEventListener("click", () => {
+  loginCard.classList.toggle("hidden");
+});
+
 loginButton.addEventListener("click", async () => {
   const email = document.getElementById("ownerEmail").value.trim();
   const password = document.getElementById("ownerPassword").value;
@@ -270,12 +276,14 @@ loginButton.addEventListener("click", async () => {
 
   document.getElementById("ownerPassword").value = "";
   loginStatus.textContent = "";
+  loginCard.classList.add("hidden");
   showOwner(true);
   await loadPosts();
 });
 
 document.getElementById("logoutButton").addEventListener("click", async () => {
   await client.auth.signOut();
+  loginCard.classList.add("hidden");
   showOwner(false);
   loginStatus.textContent = "You have logged out.";
 });
