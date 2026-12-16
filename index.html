@@ -1,0 +1,182 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outt.lopp</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#090710;color:white;
+ font-family:Arial,sans-serif;
+}
+header{
+ padding:22px;text-align:center;
+ font-size:30px;font-weight:bold;
+ color:#d8a5ff;border-bottom:1px solid #30223e;
+}
+.hero{text-align:center;padding:45px 15px}
+.hero h1{font-size:39px;margin:12px 0}
+.hero span{color:#c78aff}
+.muted{color:#aaa}
+.card,.post{
+ background:#191326;border:1px solid #49315e;
+ border-radius:18px;margin:16px;padding:18px;
+}
+input,textarea,select{
+ width:100%;padding:13px;margin:8px 0;
+ background:#0d0a14;color:white;
+ border:1px solid #49315e;border-radius:10px;
+}
+textarea{min-height:65px}
+button{
+ background:#c78aff;color:#160d20;
+ border:0;border-radius:10px;padding:13px 20px;
+ font-weight:bold;font-size:15px;
+}
+.post{padding:0;overflow:hidden}
+.posthead{padding:15px;color:#d8a5ff;font-weight:bold}
+.post img{width:100%;display:block}
+.actions{display:flex;align-items:center;gap:12px;padding:12px}
+.actions button{background:transparent;color:white;font-size:20px;padding:4px}
+.caption{padding:0 15px 17px;white-space:pre-wrap}
+footer{text-align:center;padding:30px;color:#777}
+</style>
+</head>
+<body>
+
+<header>Outt.lopp®</header>
+
+<section class="hero">
+ <p class="muted">WELCOME TO YOUR SPACE</p>
+ <h1>NO RULES.<br><span>JUST MOOD. 🤘🏻</span></h1>
+ <p class="muted">Your moments. Your world. Your vibe.</p>
+</section>
+
+<section class="card">
+ <h2>📸 Create your post</h2>
+ <input type="file" id="photo" accept="image/*">
+ <select id="mood">
+  <option value="🤘🏻 Mood">🤘🏻 Mood</option>
+  <option value="🔥 Fire">🔥 Fire</option>
+  <option value="😎 Chill">😎 Chill</option>
+  <option value="💜 Love">💜 Love</option>
+  <option value="🌙 Night">🌙 Night</option>
+ </select>
+ <textarea id="caption" placeholder="Write your caption..."></textarea>
+ <button onclick="addPost()">＋ POST</button>
+</section>
+
+<main id="feed"></main>
+
+<footer>BUILT DIFFERENT · OUTT.LOPP</footer>
+
+<script>
+const photo=document.getElementById("photo");
+const caption=document.getElementById("caption");
+const mood=document.getElementById("mood");
+const feed=document.getElementById("feed");
+
+let posts=[];
+try{
+ posts=JSON.parse(localStorage.getItem("outtlopp_v1"))||[];
+}catch(e){posts=[];}
+
+function savePosts(){
+ try{
+  localStorage.setItem("outtlopp_v1",JSON.stringify(posts));
+ }catch(e){
+  alert("Storage full. Please remove an old post.");
+ }
+}
+
+function render(){
+ feed.innerHTML="";
+ posts.forEach((post,index)=>{
+  const box=document.createElement("article");
+  box.className="post";
+
+  const head=document.createElement("div");
+  head.className="posthead";
+  head.textContent="🟣 Outt.lopp · "+post.mood;
+
+  const img=document.createElement("img");
+  img.src=post.image;
+  img.alt="Uploaded photo";
+
+  const actions=document.createElement("div");
+  actions.className="actions";
+
+  const like=document.createElement("button");
+  like.onclick=()=>{
+   post.liked=!post.liked;
+   savePosts();
+   render();
+  };
+
+  const count=document.createElement("span");
+
+  const del=document.createElement("button");
+  del.textContent="⚜️";
+  del.onclick=()=>{
+   if(confirm("Delete this post?")){
+    posts.splice(index,1);
+    savePosts();
+    render();
+   }
+  };
+
+  const text=document.createElement("div");
+  text.className="caption";
+  text.textContent=post.caption;
+
+  actions.append(like,count,del);
+  box.append(head,img,actions,text);
+  feed.append(box);
+ });
+}
+
+function addPost(){
+ const file=photo.files[0];
+
+ if(!file){
+  alert("Please choose a photo first!");
+  return;
+ }
+ if(!file.type.startsWith("image/")){
+  alert("Please select an image.");
+  return;
+ }
+
+ const reader=new FileReader();
+
+ reader.onload=()=>{
+  const post={
+   image:reader.result,
+   caption:caption.value,
+   mood:mood.value,
+   liked:false
+  };
+
+  posts.unshift(post);
+  savePosts();
+  render();
+
+  photo.value="";
+  caption.value="";
+  mood.selectedIndex=0;
+ };
+
+ reader.onerror=()=>{
+  alert("Photo could not be loaded. Try another photo.");
+ };
+
+ reader.readAsDataURL(file);
+}
+
+render();
+</script>
+
+</body>
+</html>
