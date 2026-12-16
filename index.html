@@ -35,6 +35,11 @@ button{
  font-weight:bold;font-size:15px;
 }
 button:disabled{opacity:.6}
+.deleteButton{
+  margin:0 15px 15px;
+  background:#30223e;color:#f0d9ff;
+  border:1px solid #8b5bb0;
+}
 .post{padding:0;overflow:hidden}
 .posthead{padding:15px;color:#d8a5ff;font-weight:bold}
 .post img{width:100%;display:block}
@@ -104,8 +109,10 @@ const loginStatus = document.getElementById("loginStatus");
 const postStatus = document.getElementById("postStatus");
 const loginButton = document.getElementById("loginButton");
 const postButton = document.getElementById("postButton");
+let isOwnerLoggedIn = false;
 
 function showOwner(isOwner) {
+  isOwnerLoggedIn = isOwner;
   loginCard.classList.toggle("hidden", isOwner);
   uploadCard.classList.toggle("hidden", !isOwner);
 }
@@ -166,8 +173,69 @@ async function loadPosts() {
     text.textContent = post.caption || "";
 
     box.append(head, img, text);
+
+    if (isOwnerLoggedIn) {
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "deleteButton";
+      deleteButton.textContent = "DELETE POST";
+      deleteButton.addEventListener("click", () => deletePost(post, deleteButton));
+      box.appendChild(deleteButton);
+    }
+
     feed.appendChild(box);
   });
+}
+
+async function deletePost(post, button) {
+  if (!isOwnerLoggedIn) return;
+
+  const { data: sessionData, error: sessionError } = await client.auth.getSession();
+  const user = sessionData && sessionData.session && sessionData.session.user;
+
+  if (sessionError || !user || user.id !== OWNER_UID) {
+    showOwner(false);
+    alert("Please log in with the owner account.");
+    return;
+  }
+
+  if (!confirm("Delete this post permanently?")) return;
+
+  button.disabled = true;
+  button.textContent = "DELETING...";
+
+  const { error: deleteRowError } = await client
+    .from("posts")
+    .delete()
+    .eq("id", post.id);
+
+  if (deleteRowError) {
+    button.disabled = false;
+    button.textContent = "DELETE POST";
+    alert("Post could not be deleted: " + deleteRowError.message);
+    return;
+  }
+
+  const marker = "/storage/v1/object/public/" + BUCKET_NAME + "/";
+  const markerIndex = (post.image_url || "").indexOf(marker);
+
+  if (markerIndex !== -1) {
+    const encodedPath = post.image_url.substring(markerIndex + marker.length);
+    let objectPath = encodedPath;
+    try {
+      objectPath = encodedPath.split("/").map(part => decodeURIComponent(part)).join("/");
+    } catch (e) {}
+
+    const { error: storageError } = await client.storage
+      .from(BUCKET_NAME)
+      .remove([objectPath]);
+
+    if (storageError) {
+      alert("Post deleted, but its photo could not be removed from Storage: " + storageError.message);
+    }
+  }
+
+  await loadPosts();
 }
 
 loginButton.addEventListener("click", async () => {
@@ -203,6 +271,7 @@ loginButton.addEventListener("click", async () => {
   document.getElementById("ownerPassword").value = "";
   loginStatus.textContent = "";
   showOwner(true);
+  await loadPosts();
 });
 
 document.getElementById("logoutButton").addEventListener("click", async () => {
@@ -283,6 +352,7 @@ client.auth.onAuthStateChange((_event, session) => {
   } else {
     showOwner(false);
   }
+  loadPosts();
 });
 
 checkSession();
