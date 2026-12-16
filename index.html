@@ -1,10 +1,9 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Outt.lopp</title>
+<title>Outt.lopp®</title>
 <style>
 *{box-sizing:border-box}
 body{
@@ -35,17 +34,17 @@ button{
  border:0;border-radius:10px;padding:13px 20px;
  font-weight:bold;font-size:15px;
 }
+button:disabled{opacity:.6}
 .post{padding:0;overflow:hidden}
 .posthead{padding:15px;color:#d8a5ff;font-weight:bold}
 .post img{width:100%;display:block}
-.actions{display:flex;align-items:center;gap:12px;padding:12px}
-.actions button{background:transparent;color:white;font-size:20px;padding:4px}
 .caption{padding:0 15px 17px;white-space:pre-wrap}
 footer{text-align:center;padding:30px;color:#777}
+.hidden{display:none!important}
+.status{padding:8px 0;color:#cfaaff;font-size:14px}
 </style>
 </head>
 <body>
-
 <header>Outt.lopp®</header>
 
 <section class="hero">
@@ -54,8 +53,18 @@ footer{text-align:center;padding:30px;color:#777}
  <p class="muted">Your moments. Your world. Your vibe.</p>
 </section>
 
-<section class="card">
+<section class="card" id="loginCard">
+ <h2>🔐 Owner Login</h2>
+ <p class="muted">Only the website owner can create posts.</p>
+ <input type="email" id="ownerEmail" placeholder="Owner email" autocomplete="username">
+ <input type="password" id="ownerPassword" placeholder="Password" autocomplete="current-password">
+ <button id="loginButton" type="button">LOGIN</button>
+ <p class="status" id="loginStatus" aria-live="polite"></p>
+</section>
+
+<section class="card hidden" id="uploadCard">
  <h2>📸 Create your post</h2>
+ <p class="muted">You are logged in as the owner.</p>
  <input type="file" id="photo" accept="image/*">
  <select id="mood">
   <option value="🤘🏻 Mood">🤘🏻 Mood</option>
@@ -65,118 +74,219 @@ footer{text-align:center;padding:30px;color:#777}
   <option value="🌙 Night">🌙 Night</option>
  </select>
  <textarea id="caption" placeholder="Write your caption..."></textarea>
- <button onclick="addPost()">＋ POST</button>
+ <button id="postButton" type="button">＋ POST</button>
+ <button id="logoutButton" type="button">LOG OUT</button>
+ <p class="status" id="postStatus" aria-live="polite"></p>
 </section>
 
 <main id="feed"></main>
-
 <footer>BUILT DIFFERENT · OUTT.LOPP</footer>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-const photo=document.getElementById("photo");
-const caption=document.getElementById("caption");
-const mood=document.getElementById("mood");
-const feed=document.getElementById("feed");
+const SUPABASE_URL = "https://iocadkzrqgvzrnhivmgf.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_T7t08bM1J1eT6RbMhBJaHQ_2UePXptR";
+const OWNER_UID = "76cdb930-639b-41ec-af9d-350132b18a1b";
+const BUCKET_NAME = "post-images";
 
-let posts=[];
-try{
- posts=JSON.parse(localStorage.getItem("outtlopp_v1"))||[];
-}catch(e){posts=[];}
+const client = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY
+);
 
-function savePosts(){
- try{
-  localStorage.setItem("outtlopp_v1",JSON.stringify(posts));
- }catch(e){
-  alert("Storage full. Please remove an old post.");
- }
+const photo = document.getElementById("photo");
+const caption = document.getElementById("caption");
+const mood = document.getElementById("mood");
+const feed = document.getElementById("feed");
+const loginCard = document.getElementById("loginCard");
+const uploadCard = document.getElementById("uploadCard");
+const loginStatus = document.getElementById("loginStatus");
+const postStatus = document.getElementById("postStatus");
+const loginButton = document.getElementById("loginButton");
+const postButton = document.getElementById("postButton");
+
+function showOwner(isOwner) {
+  loginCard.classList.toggle("hidden", isOwner);
+  uploadCard.classList.toggle("hidden", !isOwner);
 }
 
-function render(){
- feed.innerHTML="";
- posts.forEach((post,index)=>{
-  const box=document.createElement("article");
-  box.className="post";
+async function checkSession() {
+  const { data, error } = await client.auth.getSession();
+  if (error) {
+    loginStatus.textContent = "Could not check login. Please refresh.";
+    return;
+  }
 
-  const head=document.createElement("div");
-  head.className="posthead";
-  head.textContent="🟣 Outt.lopp · "+post.mood;
-
-  const img=document.createElement("img");
-  img.src=post.image;
-  img.alt="Uploaded photo";
-
-  const actions=document.createElement("div");
-  actions.className="actions";
-
-  const like=document.createElement("button");
-  like.onclick=()=>{
-   post.liked=!post.liked;
-   savePosts();
-   render();
-  };
-
-  const count=document.createElement("span");
-
-  const del=document.createElement("button");
-  del.textContent="⚜️";
-  del.onclick=()=>{
-   if(confirm("Delete this post?")){
-    posts.splice(index,1);
-    savePosts();
-    render();
-   }
-  };
-
-  const text=document.createElement("div");
-  text.className="caption";
-  text.textContent=post.caption;
-
-  actions.append(like,count,del);
-  box.append(head,img,actions,text);
-  feed.append(box);
- });
+  const user = data.session && data.session.user;
+  if (user && user.id === OWNER_UID) {
+    showOwner(true);
+  } else {
+    showOwner(false);
+    if (user) await client.auth.signOut();
+  }
 }
 
-function addPost(){
- const file=photo.files[0];
+async function loadPosts() {
+  feed.innerHTML = "";
+  const { data, error } = await client
+    .from("posts")
+    .select("id, created_at, mood, caption, image_url")
+    .order("created_at", { ascending: false });
 
- if(!file){
-  alert("Please choose a photo first!");
-  return;
- }
- if(!file.type.startsWith("image/")){
-  alert("Please select an image.");
-  return;
- }
+  if (error) {
+    feed.textContent = "Posts could not be loaded. Please try again later.";
+    console.error(error);
+    return;
+  }
 
- const reader=new FileReader();
+  if (!data || data.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.style.textAlign = "center";
+    empty.textContent = "No posts yet. Check back soon!";
+    feed.appendChild(empty);
+    return;
+  }
 
- reader.onload=()=>{
-  const post={
-   image:reader.result,
-   caption:caption.value,
-   mood:mood.value,
-   liked:false
-  };
+  data.forEach((post) => {
+    const box = document.createElement("article");
+    box.className = "post";
 
-  posts.unshift(post);
-  savePosts();
-  render();
+    const head = document.createElement("div");
+    head.className = "posthead";
+    head.textContent = "🟣 Outt.lopp · " + (post.mood || "");
 
-  photo.value="";
-  caption.value="";
-  mood.selectedIndex=0;
- };
+    const img = document.createElement("img");
+    img.src = post.image_url;
+    img.alt = "Outt.lopp post";
+    img.loading = "lazy";
 
- reader.onerror=()=>{
-  alert("Photo could not be loaded. Try another photo.");
- };
+    const text = document.createElement("div");
+    text.className = "caption";
+    text.textContent = post.caption || "";
 
- reader.readAsDataURL(file);
+    box.append(head, img, text);
+    feed.appendChild(box);
+  });
 }
 
-render();
+loginButton.addEventListener("click", async () => {
+  const email = document.getElementById("ownerEmail").value.trim();
+  const password = document.getElementById("ownerPassword").value;
+
+  if (!email || !password) {
+    loginStatus.textContent = "Enter your owner email and password.";
+    return;
+  }
+
+  loginButton.disabled = true;
+  loginStatus.textContent = "Logging in...";
+
+  const { data, error } = await client.auth.signInWithPassword({
+    email,
+    password
+  });
+
+  loginButton.disabled = false;
+
+  if (error) {
+    loginStatus.textContent = "Login failed: " + error.message;
+    return;
+  }
+
+  if (!data.user || data.user.id !== OWNER_UID) {
+    await client.auth.signOut();
+    loginStatus.textContent = "This account is not the website owner.";
+    return;
+  }
+
+  document.getElementById("ownerPassword").value = "";
+  loginStatus.textContent = "";
+  showOwner(true);
+});
+
+document.getElementById("logoutButton").addEventListener("click", async () => {
+  await client.auth.signOut();
+  showOwner(false);
+  loginStatus.textContent = "You have logged out.";
+});
+
+postButton.addEventListener("click", async () => {
+  const file = photo.files[0];
+
+  if (!file) {
+    postStatus.textContent = "Please choose a photo first.";
+    return;
+  }
+  if (!file.type.startsWith("image/")) {
+    postStatus.textContent = "Please select an image file.";
+    return;
+  }
+
+  const { data: sessionData } = await client.auth.getSession();
+  const user = sessionData.session && sessionData.session.user;
+
+  if (!user || user.id !== OWNER_UID) {
+    showOwner(false);
+    postStatus.textContent = "Please log in with the owner account.";
+    return;
+  }
+
+  postButton.disabled = true;
+  postStatus.textContent = "Uploading photo...";
+
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const filePath = OWNER_UID + "/" + Date.now() + "-" + safeName;
+
+  const { data: uploadData, error: uploadError } = await client.storage
+    .from(BUCKET_NAME)
+    .upload(filePath, file, {
+      cacheControl: "3600",
+      upsert: false,
+      contentType: file.type
+    });
+
+  if (uploadError) {
+    postButton.disabled = false;
+    postStatus.textContent = "Photo upload failed: " + uploadError.message;
+    return;
+  }
+
+  const { data: publicUrlData } = client.storage
+    .from(BUCKET_NAME)
+    .getPublicUrl(uploadData.path);
+
+  const { error: insertError } = await client.from("posts").insert({
+    mood: mood.value,
+    caption: caption.value.trim(),
+    image_url: publicUrlData.publicUrl
+  });
+
+  if (insertError) {
+    postButton.disabled = false;
+    postStatus.textContent = "Post save failed: " + insertError.message;
+    return;
+  }
+
+  photo.value = "";
+  caption.value = "";
+  mood.selectedIndex = 0;
+  postButton.disabled = false;
+  postStatus.textContent = "Your post is live!";
+  await loadPosts();
+});
+
+client.auth.onAuthStateChange((_event, session) => {
+  const user = session && session.user;
+  if (user && user.id === OWNER_UID) {
+    showOwner(true);
+  } else {
+    showOwner(false);
+  }
+});
+
+checkSession();
+loadPosts();
 </script>
-
 </body>
 </html>
